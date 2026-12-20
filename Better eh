@@ -1,0 +1,306 @@
+-- ========================================================
+-- DUCKY LEGIT PC - Integrado en Rayfield UI
+-- ========================================================
+
+-- 1. Cargar la librería Rayfield (URL oficial truncada corregida)
+local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))() --
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+
+-- 2. Crear la Ventana Principal
+local Window = Rayfield:CreateWindow({
+	Name = "DUCKY LEGIT PC | Rayfield UI",
+	LoadingTitle = "Cargando Ducky Legit PC...",
+	LoadingSubtitle = "Interfaz Rayfield",
+	ConfigurationSaving = {
+		Enabled = true,
+		FolderName = "DuckyLegitConfig",
+		FileName = "Configuracion"
+	},
+	KeySystem = false -- Cambiar a true si deseas sistema de llaves --
+})
+
+-- ========================================================
+-- ESTADO DEL SCRIPT (Legit PC + Movimiento)
+-- ========================================================
+local config = {
+	aimEnabled = false,
+	targetPart = "Head", -- "Head" o "HumanoidRootPart"
+	fov = 85,
+	smoothValue = 0.35, -- Alpha menor = movimiento más suave
+	predictionEnabled = true,
+	predictionPower = 0.15,
+	walkSpeed = 16,
+	infiniteJump = false,
+	menuDestroyed = false
+}
+
+local function notify(title, content, duration)
+	if config.menuDestroyed then return end
+	Rayfield:Notify({
+		Title = title,
+		Content = content,
+		Duration = duration or 3,
+		Image = 4483362458 --
+	})
+end
+
+-- ========================================================
+-- LÓGICA DE MOVIMIENTO (Salto Infinito + Velocidad)
+-- ========================================================
+local function applyWalkSpeed(speed)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.WalkSpeed = speed
+	end
+end
+
+player.CharacterAdded:Connect(function(char)
+	local hum = char:WaitForChild("Humanoid", 5)
+	if hum then
+		hum.WalkSpeed = config.walkSpeed
+	end
+end)
+
+local jumpConnection = UserInputService.JumpRequest:Connect(function()
+	if not config.infiniteJump or config.menuDestroyed then return end
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum and hum.Health > 0 then
+		hum:ChangeState(Enum.HumanoidStateType.Jumping)
+	end
+end)
+
+-- ========================================================
+-- LÓGICA DUCKY LEGIT PC (Visibilidad, Objetivo y Cámara)
+-- ========================================================
+local function isTargetVisible(cam, part, character)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignoreList = {}
+	if player.Character then
+		table.insert(ignoreList, player.Character)
+	end
+	params.FilterDescendantsInstances = ignoreList
+
+	local origin = cam.CFrame.Position
+	local direction = part.Position - origin
+	local result = workspace:Raycast(origin, direction, params)
+
+	return not result or result.Instance:IsDescendantOf(character)
+end
+
+local function findBestTarget(cam)
+	local center = Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
+	local bestPart = nil
+	local bestName = ""
+	local bestDist = config.fov
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= player and plr.Character then
+			local char = plr.Character
+			local hum = char:FindFirstChildOfClass("Humanoid")
+			local sameTeam = player.Team ~= nil and plr.Team == player.Team
+
+			if hum and hum.Health > 0 and not sameTeam then
+				local part = char:FindFirstChild(config.targetPart)
+				if part and part:IsA("BasePart") and isTargetVisible(cam, part, char) then
+					local screenPos, onScreen = cam:WorldToViewportPoint(part.Position)
+					if onScreen and screenPos.Z > 0 then
+						local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+						if dist < bestDist then
+							bestDist = dist
+							bestPart = part
+							bestName = plr.DisplayName
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return bestPart, bestName
+end
+
+local renderStepName = "DuckyLegitCamera"
+RunService:BindToRenderStep(
+	renderStepName,
+	Enum.RenderPriority.Camera.Value + 1,
+	function()
+		if config.menuDestroyed or not config.aimEnabled then
+			return
+		end
+
+		local cam = workspace.CurrentCamera
+		if not cam then return end
+
+		local holding = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+			or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+		if not holding then return end
+
+		local target = findBestTarget(cam)
+		if target then
+			local aimPosition = target.Position
+			if config.predictionEnabled then
+				aimPosition += target.AssemblyLinearVelocity * config.predictionPower
+			end
+
+			local goal = CFrame.lookAt(cam.CFrame.Position, aimPosition)
+			cam.CFrame = cam.CFrame:Lerp(goal, config.smoothValue)
+		end
+	end
+)
+
+-- ========================================================
+-- 3. PESTAÑAS Y CONTROLES DE RAYFIELD
+-- ========================================================
+
+-- Pestaña 1: Inicio
+local HomeTab = Window:CreateTab("Inicio", 4483362458) --
+HomeTab:CreateSection("Bienvenida")
+
+HomeTab:CreateButton({
+	Name = "Mostrar Notificación",
+	Callback = function()
+		notify("Ducky Legit PC", "Menú cargado y listo para configurar.", 3)
+	end
+})
+
+-- Pestaña 2: Jugador
+local PlayerTab = Window:CreateTab("Jugador", 4483362458) --
+PlayerTab:CreateSection("Ajustes de Movimiento")
+
+PlayerTab:CreateSlider({
+	Name = "Velocidad de Caminado",
+	Range = {16, 100},
+	Increment = 1,
+	Suffix = " Speed",
+	CurrentValue = 16,
+	Flag = "SpeedSlider",
+	Callback = function(value)
+		config.walkSpeed = value
+		applyWalkSpeed(value)
+	end
+})
+
+PlayerTab:CreateToggle({
+	Name = "Salto Infinito",
+	CurrentValue = false,
+	Flag = "InfJumpToggle",
+	Callback = function(value)
+		config.infiniteJump = value
+	end
+})
+
+-- Pestaña 3: Combate (Ducky Legit PC)
+local CombatTab = Window:CreateTab("Combate", 4483362458) --
+CombatTab:CreateSection("Asistencia de Cámara")
+
+CombatTab:CreateToggle({
+	Name = "Asistencia (Clic Izq / Der)",
+	CurrentValue = false,
+	Flag = "AimToggle",
+	Callback = function(value)
+		config.aimEnabled = value
+	end
+})
+
+CombatTab:CreateDropdown({
+	Name = "Zona de Objetivo",
+	Options = {"Cabeza", "Cuerpo"},
+	CurrentOption = {"Cabeza"},
+	MultipleOptions = false,
+	Flag = "BoneDropdown",
+	Callback = function(option)
+		local selected = type(option) == "table" and option[1] or option
+		config.targetPart = (selected == "Cuerpo") and "HumanoidRootPart" or "Head"
+	end
+})
+
+CombatTab:CreateSlider({
+	Name = "Radio FOV",
+	Range = {50, 450},
+	Increment = 5,
+	Suffix = " px",
+	CurrentValue = 85,
+	Flag = "FovSlider",
+	Callback = function(value)
+		config.fov = value
+	end
+})
+
+CombatTab:CreateDropdown({
+	Name = "Suavidad (Lerp)",
+	Options = {"Baja (0.35)", "Media (0.22)", "Alta (0.14)", "Muy alta (0.10)", "Superalta (0.07)"},
+	CurrentOption = {"Baja (0.35)"},
+	MultipleOptions = false,
+	Flag = "SmoothDropdown",
+	Callback = function(option)
+		local selected = type(option) == "table" and option[1] or option
+		local map = {
+			["Baja (0.35)"] = 0.35,
+			["Media (0.22)"] = 0.22,
+			["Alta (0.14)"] = 0.14,
+			["Muy alta (0.10)"] = 0.10,
+			["Superalta (0.07)"] = 0.07
+		}
+		if map[selected] then
+			config.smoothValue = map[selected]
+		end
+	end
+})
+
+CombatTab:CreateSection("Predicción")
+
+CombatTab:CreateToggle({
+	Name = "Predicción de Movimiento",
+	CurrentValue = true,
+	Flag = "PredictionToggle",
+	Callback = function(value)
+		config.predictionEnabled = value
+	end
+})
+
+CombatTab:CreateSlider({
+	Name = "Fuerza de Predicción",
+	Range = {0.05, 0.40},
+	Increment = 0.01,
+	Suffix = " s",
+	CurrentValue = 0.15,
+	Flag = "PredictionSlider",
+	Callback = function(value)
+		config.predictionPower = value
+	end
+})
+
+-- Pestaña 4: Ajustes
+local ConfigTab = Window:CreateTab("Ajustes", 4483362458) --
+ConfigTab:CreateSection("Preferencias y Cierre")
+
+ConfigTab:CreateButton({
+	Name = "Probar Aviso de Guardado",
+	Callback = function()
+		notify("Configuración", "Rayfield guarda automáticamente los Flags activos.", 3)
+	end
+})
+
+ConfigTab:CreateButton({
+	Name = "Cerrar Interfaz",
+	Callback = function()
+		config.menuDestroyed = true
+		config.aimEnabled = false
+		config.infiniteJump = false
+		pcall(function()
+			RunService:UnbindFromRenderStep(renderStepName)
+		end)
+		if jumpConnection then
+			jumpConnection:Disconnect()
+		end
+		Rayfield:Destroy() --
+	end
+})
